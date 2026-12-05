@@ -1008,3 +1008,15 @@ func TestGoFilesWithoutGoTargetsFollowUnknownPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestIncludeIgnoredUnknownFileFallback(t *testing.T) {
+	cfg := mustCfg(t, config.Global{Ignore: []string{"docs/**"}}, config.UnknownFileTriggerAll, map[string]config.Target{
+		"ordinary": {}, "observer": {IncludeIgnored: true},
+	})
+	results := mustEvaluate(t, cfg, []string{"docs/new.txt"}, nil, nil)
+	for _, r := range results {
+		if r.Build != (r.Target == "observer") {
+			t.Errorf("unexpected selection: %+v", r)
+		}
+	}
+}

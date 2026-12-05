@@ -20,7 +20,7 @@ inputs:
     required: false
     default: should-build.yaml
   revision-targets:
-    description: Comma-separated target names whose required source revisions to resolve from first-parent history.
+    description: Comma-separated names from the selected targets whose required source revisions to resolve from first-parent history.
     default: ""
   only:
     description: Comma-separated target names to evaluate (no whitespace). Empty evaluates all.

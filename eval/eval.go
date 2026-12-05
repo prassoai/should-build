@@ -72,7 +72,13 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 	// only applies to orphans; a file claimed by some target must not trigger
 	// the targets that don't reference it. Computed once over all targets so a
 	// file owned by a target outside `only` still counts as claimed.
-	orphan := orphanSet(cfg, filtered, depSets)
+	orphanInputs := filtered
+	if cfg.UnknownFile == config.UnknownFileTriggerAll {
+		// Each target sees only its eligible files below. Classify the full
+		// set so targets opting into ignored inputs can use the fallback.
+		orphanInputs = changed
+	}
+	orphan := orphanSet(cfg, orphanInputs, depSets)
 	if cfg.UnknownFile == config.UnknownFileError && len(orphan) > 0 {
 		return nil, fmt.Errorf("classify changed files: unclassified inputs: %s", strings.Join(slices.Sorted(maps.Keys(orphan)), ", "))
 	}

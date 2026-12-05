@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/prassoai/should-build/eval"
@@ -71,5 +72,30 @@ targets:
 				t.Fatalf("unrequested pin: %v", r)
 			}
 		}
+	}
+}
+
+func TestRevisionTargetSelection(t *testing.T) {
+	repo, base, head := setupTestRepo(t)
+	var out, stderr bytes.Buffer
+	if code := run([]string{"--json", "--repo", repo, "--target", "api", "--target", "api", "--revision-target", "api", base, head}, &out, &stderr); code != 0 {
+		t.Fatal(stderr.String())
+	}
+	var results []eval.Result
+	if err := json.Unmarshal(out.Bytes(), &results); err != nil {
+		t.Fatal(err)
+	}
+	if len(results) == 0 {
+		t.Fatal("missing api result")
+	}
+	for _, r := range results {
+		if r.Target != "api" || r.Revision != head {
+			t.Fatalf("got %+v, want api at %s", r, head)
+		}
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := run([]string{"--json", "--repo", repo, "--target", "api", "--revision-target", "web", base, head}, &out, &stderr); code != 2 || !strings.Contains(stderr.String(), `revision target "web" is outside the selected targets`) {
+		t.Fatalf("excluded revision: code %d, stderr %q", code, stderr.String())
 	}
 }

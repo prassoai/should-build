@@ -136,6 +136,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "error: --revision-target requires --json")
 			return 2
 		}
+		for _, name := range revisions {
+			if !slices.ContainsFunc(results, func(r eval.Result) bool { return r.Target == name }) {
+				fmt.Fprintf(stderr, "error: revision target %q is outside the selected targets; include it in --target\n", name)
+				return 2
+			}
+		}
 		pins, err := targetRevisions(*repoPath, headRef, cfg, revisions)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: resolve target revisions: %v\n", err)
@@ -143,11 +149,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		for i := range results {
 			results[i].Revision = pins[results[i].Target]
-			delete(pins, results[i].Target)
-		}
-		if len(pins) != 0 {
-			fmt.Fprintln(stderr, "error: revision targets must be included in the selected targets")
-			return 2
 		}
 	}
 
