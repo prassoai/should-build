@@ -61,15 +61,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 
 	var (
-		configPath  = fs.String("config", "should-build.yaml", "path to config file")
-		jsonOut     = fs.Bool("json", false, "output JSON")
-		quiet       = fs.Bool("quiet", false, "exit-code only: 0 = no rebuild, 1 = rebuild needed")
-		verbose     = fs.Bool("verbose", false, "show per-file match rules in JSON and table output")
-		explain     = fs.Bool("explain", false, "write human-readable explanation to stderr")
-		repoPath    = fs.String("repo", ".", "repository root")
-		showVersion = fs.Bool("version", false, "print version and exit")
-		targets     stringSlice
+		configPath         = fs.String("config", "should-build.yaml", "path to config file")
+		jsonOut            = fs.Bool("json", false, "output JSON")
+		quiet              = fs.Bool("quiet", false, "exit-code only: 0 = no rebuild, 1 = rebuild needed")
+		verbose            = fs.Bool("verbose", false, "show per-file match rules in JSON and table output")
+		explain            = fs.Bool("explain", false, "write human-readable explanation to stderr")
+		repoPath           = fs.String("repo", ".", "repository root")
+		showVersion        = fs.Bool("version", false, "print version and exit")
+		targets, revisions stringSlice
 	)
+	fs.Var(&revisions, "revision-target", "include the required first-parent revision for this target in JSON (repeatable)")
 	fs.Var(&targets, "target", "evaluate only this target (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
@@ -105,7 +106,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// Validate --target names without filtering the config. The full config
 	// is passed to Evaluate so that trigger propagation can expand the
 	// evaluation set beyond the named targets.
-	for _, name := range targets {
+	for _, name := range slices.Concat(targets, revisions) {
 		if _, ok := cfg.Targets[name]; !ok {
 			fmt.Fprintf(stderr, "error: unknown target %q\n", name)
 			return 2
@@ -128,6 +129,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
+	}
+
+	if len(revisions) != 0 {
+		if !*jsonOut {
+			fmt.Fprintln(stderr, "error: --revision-target requires --json")
+			return 2
+		}
+		for _, name := range revisions {
+			if !slices.ContainsFunc(results, func(r eval.Result) bool { return r.Target == name }) {
+				fmt.Fprintf(stderr, "error: revision target %q is outside the selected targets; include it in --target\n", name)
+				return 2
+			}
+		}
+		pins, err := targetRevisions(*repoPath, headRef, cfg, revisions)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: resolve target revisions: %v\n", err)
+			return 2
+		}
+		for i := range results {
+			results[i].Revision = pins[results[i].Target]
+		}
 	}
 
 	// --explain is orthogonal to the output mode: it always writes to stderr.
@@ -394,7 +416,7 @@ func stripRules(results []eval.Result) []eval.Result {
 				files[j] = eval.FileMatch{Path: fm.Path, Reason: fm.Reason}
 			}
 		}
-		out[i] = eval.Result{Target: r.Target, Build: r.Build, Files: files}
+		out[i] = eval.Result{Target: r.Target, Build: r.Build, Files: files, Revision: r.Revision}
 	}
 	return out
 }

@@ -171,6 +171,16 @@ ordinary Go source files.
 | `any` | `"true"` if any target needs rebuilding, `"false"` otherwise |
 | `json` | Full JSON output from `should-build` |
 
+### Required source revisions
+
+Pass `revision-targets: api,web` to get a `revisions` output mapping each requested target to its full Git SHA. The CLI equivalent is `--json --revision-target api --revision-target web`. Each pin is the newest first-parent commit through the head whose change selects that target under the supplied configuration. A merge is compared with its first parent. An unchanged target can have a pin older than the diff base. Historical Go ownership includes the dependency graphs on both sides of each change, and incoming target triggers apply.
+
+With an `only` filter, each requested revision must belong to the resulting target selection. For example, use `only: api,web` with `revision-targets: web` to select both targets and resolve only the web pin.
+
+The checkout must contain history through the requested pins (`fetch-depth: 0` suffices). A missing parent or a target with no matching input in history is an error. Ordinary range selection only needs its endpoints.
+
+Targets whose inputs include globally ignored files can set `include_ignored: true` to evaluate their rules against those files too. Other targets retain the global ignore policy.
+
 ### Migrating from a docker-based invocation
 
 If you currently invoke `should-build` via a docker image, replace the

@@ -697,8 +697,9 @@ targets:
 	gitRun(t, dir, "rm", "-q", "lib/foo.go")
 	gitRun(t, dir, "commit", "-m", "head")
 
+	head := gitSHA(t, dir, "HEAD")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--json", "--repo", dir, base, gitSHA(t, dir, "HEAD")}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"--json", "--repo", dir, "--revision-target", "api", "--revision-target", "worker", base, head}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	var results []eval.Result
@@ -706,8 +707,8 @@ targets:
 		t.Fatal(err)
 	}
 	want := []eval.Result{
-		{Target: "api", Build: true, Files: []eval.FileMatch{{Path: "lib/foo.go", Reason: "go-dep"}}},
-		{Target: "worker", Files: []eval.FileMatch{}},
+		{Target: "api", Revision: head, Build: true, Files: []eval.FileMatch{{Path: "lib/foo.go", Reason: "go-dep"}}},
+		{Target: "worker", Revision: base, Files: []eval.FileMatch{}},
 	}
 	if !reflect.DeepEqual(results, want) {
 		t.Fatalf("got %+v, want %+v", results, want)

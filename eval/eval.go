@@ -13,9 +13,10 @@ import (
 
 // Result describes whether a target needs rebuilding and why.
 type Result struct {
-	Target string      `json:"target"`
-	Build  bool        `json:"build"`
-	Files  []FileMatch `json:"files"`
+	Target   string      `json:"target"`
+	Revision string      `json:"revision,omitempty"`
+	Build    bool        `json:"build"`
+	Files    []FileMatch `json:"files"`
 }
 
 // FileMatch records why a changed file triggered a target.
@@ -38,9 +39,12 @@ type FileMatch struct {
 func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, only []string) ([]Result, error) {
 	// Pre-filter globally ignored files.
 	filtered := make([]string, 0, len(changed))
+	var ignoredFiles []string
 	for _, f := range changed {
 		if ignored, _, _ := match.MatchAny(cfg.Global.Ignore, f); !ignored {
 			filtered = append(filtered, f)
+		} else if cfg.UnknownFile == config.UnknownFileTriggerAll {
+			ignoredFiles = append(ignoredFiles, f)
 		}
 	}
 
@@ -69,19 +73,28 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 
 	// An orphan is a file no target accounts for. The unknown_file fallback
 	// only applies to orphans; a file claimed by some target must not trigger
-	// the targets that don't reference it. Computed once over all targets so a
+	// the targets that don't reference it. Computed across eligible targets so a
 	// file owned by a target outside `only` still counts as claimed.
-	orphan := orphanSet(cfg, filtered, depSets)
+	orphan := orphanSet(cfg, filtered, depSets, false)
+	if len(ignoredFiles) > 0 {
+		maps.Copy(orphan, orphanSet(cfg, ignoredFiles, depSets, true))
+	}
 	if cfg.UnknownFile == config.UnknownFileError && len(orphan) > 0 {
 		return nil, fmt.Errorf("classify changed files: unclassified inputs: %s", strings.Join(slices.Sorted(maps.Keys(orphan)), ", "))
 	}
 
+	filesFor := func(name string) []string {
+		if cfg.Targets[name].IncludeIgnored {
+			return changed
+		}
+		return filtered
+	}
 	results := make([]Result, 0, len(names))
 	for _, name := range names {
-		results = append(results, evaluateTarget(cfg, name, cfg.Targets[name], filtered, depSets[name], orphan))
+		results = append(results, evaluateTarget(cfg, name, cfg.Targets[name], filesFor(name), depSets[name], orphan))
 	}
 
-	return propagateTriggers(cfg, filtered, depSets, orphan, results), nil
+	return propagateTriggers(cfg, filesFor, depSets, orphan, results), nil
 }
 
 // orphanSet returns files that no target accounts for: not matched by
@@ -94,10 +107,13 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 // longer rebuilds every target. Target excludes deliberately do not count: an
 // exclude suppresses a single target's reaction to a file, not the global
 // knowledge of what the file affects.
-func orphanSet(cfg *config.Config, files []string, depSets map[string]map[string]struct{}) map[string]struct{} {
+func orphanSet(cfg *config.Config, files []string, depSets map[string]map[string]struct{}, ignored bool) map[string]struct{} {
 	includes := make(map[string][]string, len(cfg.Targets))
 	hasGoTarget := false
 	for name, t := range cfg.Targets {
+		if ignored && !t.IncludeIgnored {
+			continue
+		}
 		hasGoTarget = hasGoTarget || t.HasDepGraph()
 		includes[name] = expandPatterns(t.Include, name)
 	}
@@ -120,8 +136,8 @@ func claimed(cfg *config.Config, includes map[string][]string, depSets map[strin
 	if ok, _, _ := match.MatchAny(cfg.Global.TriggerAll, f); ok {
 		return true
 	}
-	for name := range cfg.Targets {
-		if ok, _, _ := match.MatchAny(includes[name], f); ok {
+	for name, patterns := range includes {
+		if ok, _, _ := match.MatchAny(patterns, f); ok {
 			return true
 		}
 		if _, ok := depSets[name][f]; ok {
@@ -197,7 +213,7 @@ func evaluateTarget(cfg *config.Config, name string, target config.Target, files
 // get a redundant triggered-by entry.
 //
 // Returns a new slice sorted by target name. The input slice is not modified.
-func propagateTriggers(cfg *config.Config, files []string, depSets map[string]map[string]struct{}, orphan map[string]struct{}, initial []Result) []Result {
+func propagateTriggers(cfg *config.Config, filesFor func(string) []string, depSets map[string]map[string]struct{}, orphan map[string]struct{}, initial []Result) []Result {
 	results := make([]Result, len(initial))
 	copy(results, initial)
 
@@ -218,7 +234,7 @@ func propagateTriggers(cfg *config.Config, files []string, depSets map[string]ma
 				if !inSet {
 					// Triggered target not yet evaluated — evaluate and add.
 					t := cfg.Targets[triggered]
-					r := evaluateTarget(cfg, triggered, t, files, depSets[triggered], orphan)
+					r := evaluateTarget(cfg, triggered, t, filesFor(triggered), depSets[triggered], orphan)
 					if !hasOwnBuildReason(r) {
 						r.Build = true
 						r.Files = append(r.Files, FileMatch{
