@@ -61,14 +61,15 @@ type Global struct {
 // such as foo_darwin.go or foo_arm64.go still selects its consumers. An
 // omitted dimension inherits the go command's environment.
 type Target struct {
-	Path      string   `yaml:"path"`
-	Lang      string   `yaml:"lang"`
-	GOOS      []string `yaml:"goos"`
-	GOARCH    []string `yaml:"goarch"`
-	Selection string   `yaml:"selection"`
-	Include   []string `yaml:"include"`
-	Exclude   []string `yaml:"exclude"`
-	Triggers  []string `yaml:"triggers"`
+	Path           string   `yaml:"path"`
+	Lang           string   `yaml:"lang"`
+	GOOS           []string `yaml:"goos"`
+	GOARCH         []string `yaml:"goarch"`
+	Selection      string   `yaml:"selection"`
+	Include        []string `yaml:"include"`
+	IncludeIgnored bool     `yaml:"include_ignored"`
+	Exclude        []string `yaml:"exclude"`
+	Triggers       []string `yaml:"triggers"`
 }
 
 // HasDepGraph reports whether the target has a language dependency graph —

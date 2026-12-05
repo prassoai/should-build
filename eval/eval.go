@@ -13,9 +13,10 @@ import (
 
 // Result describes whether a target needs rebuilding and why.
 type Result struct {
-	Target string      `json:"target"`
-	Build  bool        `json:"build"`
-	Files  []FileMatch `json:"files"`
+	Target   string      `json:"target"`
+	Revision string      `json:"revision,omitempty"`
+	Build    bool        `json:"build"`
+	Files    []FileMatch `json:"files"`
 }
 
 // FileMatch records why a changed file triggered a target.
@@ -76,12 +77,18 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 		return nil, fmt.Errorf("classify changed files: unclassified inputs: %s", strings.Join(slices.Sorted(maps.Keys(orphan)), ", "))
 	}
 
+	filesFor := func(name string) []string {
+		if cfg.Targets[name].IncludeIgnored {
+			return changed
+		}
+		return filtered
+	}
 	results := make([]Result, 0, len(names))
 	for _, name := range names {
-		results = append(results, evaluateTarget(cfg, name, cfg.Targets[name], filtered, depSets[name], orphan))
+		results = append(results, evaluateTarget(cfg, name, cfg.Targets[name], filesFor(name), depSets[name], orphan))
 	}
 
-	return propagateTriggers(cfg, filtered, depSets, orphan, results), nil
+	return propagateTriggers(cfg, filesFor, depSets, orphan, results), nil
 }
 
 // orphanSet returns files that no target accounts for: not matched by
@@ -197,7 +204,7 @@ func evaluateTarget(cfg *config.Config, name string, target config.Target, files
 // get a redundant triggered-by entry.
 //
 // Returns a new slice sorted by target name. The input slice is not modified.
-func propagateTriggers(cfg *config.Config, files []string, depSets map[string]map[string]struct{}, orphan map[string]struct{}, initial []Result) []Result {
+func propagateTriggers(cfg *config.Config, filesFor func(string) []string, depSets map[string]map[string]struct{}, orphan map[string]struct{}, initial []Result) []Result {
 	results := make([]Result, len(initial))
 	copy(results, initial)
 
@@ -218,7 +225,7 @@ func propagateTriggers(cfg *config.Config, files []string, depSets map[string]ma
 				if !inSet {
 					// Triggered target not yet evaluated — evaluate and add.
 					t := cfg.Targets[triggered]
-					r := evaluateTarget(cfg, triggered, t, files, depSets[triggered], orphan)
+					r := evaluateTarget(cfg, triggered, t, filesFor(triggered), depSets[triggered], orphan)
 					if !hasOwnBuildReason(r) {
 						r.Build = true
 						r.Files = append(r.Files, FileMatch{

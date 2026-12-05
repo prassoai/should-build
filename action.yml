@@ -19,6 +19,9 @@ inputs:
     description: Path to config file, relative to repo root.
     required: false
     default: should-build.yaml
+  revision-targets:
+    description: Comma-separated target names whose required source revisions to resolve from first-parent history.
+    default: ""
   only:
     description: Comma-separated target names to evaluate (no whitespace). Empty evaluates all.
     required: false
@@ -46,6 +49,9 @@ outputs:
   targets:
     description: JSON array of target names that need rebuilding, e.g. '["api","web"]'.
     value: ${{ steps.eval.outputs.targets }}
+  revisions:
+    description: JSON object mapping each requested target to its required source commit.
+    value: ${{ steps.eval.outputs.revisions }}
   any:
     description: '"true" if any target needs rebuilding, "false" otherwise.'
     value: ${{ steps.eval.outputs.any }}
@@ -188,6 +194,7 @@ runs:
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_REPO: ${{ inputs.repo }}
         INPUT_VERBOSE: ${{ inputs.verbose }}
+        REVISION_TARGETS: ${{ inputs.revision-targets }}
         INPUT_ONLY: ${{ inputs.only }}
         INPUT_BASE: ${{ inputs.base }}
         INPUT_HEAD: ${{ inputs.head }}
@@ -211,6 +218,10 @@ runs:
           done
         fi
 
+        if [[ -n "$REVISION_TARGETS" ]]; then
+          IFS=',' read -ra names <<< "$REVISION_TARGETS"
+          for name in "${names[@]}"; do args+=(--revision-target "$name"); done
+        fi
         args+=("$INPUT_BASE" "$INPUT_HEAD")
 
         raw_json=$("$RUNNER_TEMP/should-build" "${args[@]}")
@@ -228,6 +239,7 @@ runs:
           echo "json<<SHOULD_BUILD_EOF"
           echo "$raw_json"
           echo "SHOULD_BUILD_EOF"
+          jq -cr '"revisions=\(map(select(.revision != null) | {(.target): .revision}) | add // {})"' <<< "$raw_json"
           echo "targets=$targets"
           echo "any=$any"
         } >> "$GITHUB_OUTPUT"
