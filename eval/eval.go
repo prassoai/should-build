@@ -39,9 +39,12 @@ type FileMatch struct {
 func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, only []string) ([]Result, error) {
 	// Pre-filter globally ignored files.
 	filtered := make([]string, 0, len(changed))
+	var ignoredFiles []string
 	for _, f := range changed {
 		if ignored, _, _ := match.MatchAny(cfg.Global.Ignore, f); !ignored {
 			filtered = append(filtered, f)
+		} else if cfg.UnknownFile == config.UnknownFileTriggerAll {
+			ignoredFiles = append(ignoredFiles, f)
 		}
 	}
 
@@ -70,15 +73,12 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 
 	// An orphan is a file no target accounts for. The unknown_file fallback
 	// only applies to orphans; a file claimed by some target must not trigger
-	// the targets that don't reference it. Computed once over all targets so a
+	// the targets that don't reference it. Computed across eligible targets so a
 	// file owned by a target outside `only` still counts as claimed.
-	orphanInputs := filtered
-	if cfg.UnknownFile == config.UnknownFileTriggerAll {
-		// Each target sees only its eligible files below. Classify the full
-		// set so targets opting into ignored inputs can use the fallback.
-		orphanInputs = changed
+	orphan := orphanSet(cfg, filtered, depSets, false)
+	if len(ignoredFiles) > 0 {
+		maps.Copy(orphan, orphanSet(cfg, ignoredFiles, depSets, true))
 	}
-	orphan := orphanSet(cfg, orphanInputs, depSets)
 	if cfg.UnknownFile == config.UnknownFileError && len(orphan) > 0 {
 		return nil, fmt.Errorf("classify changed files: unclassified inputs: %s", strings.Join(slices.Sorted(maps.Keys(orphan)), ", "))
 	}
@@ -107,10 +107,13 @@ func Evaluate(cfg *config.Config, changed []string, deps map[string][]string, on
 // longer rebuilds every target. Target excludes deliberately do not count: an
 // exclude suppresses a single target's reaction to a file, not the global
 // knowledge of what the file affects.
-func orphanSet(cfg *config.Config, files []string, depSets map[string]map[string]struct{}) map[string]struct{} {
+func orphanSet(cfg *config.Config, files []string, depSets map[string]map[string]struct{}, ignored bool) map[string]struct{} {
 	includes := make(map[string][]string, len(cfg.Targets))
 	hasGoTarget := false
 	for name, t := range cfg.Targets {
+		if ignored && !t.IncludeIgnored {
+			continue
+		}
 		hasGoTarget = hasGoTarget || t.HasDepGraph()
 		includes[name] = expandPatterns(t.Include, name)
 	}
@@ -133,8 +136,8 @@ func claimed(cfg *config.Config, includes map[string][]string, depSets map[strin
 	if ok, _, _ := match.MatchAny(cfg.Global.TriggerAll, f); ok {
 		return true
 	}
-	for name := range cfg.Targets {
-		if ok, _, _ := match.MatchAny(includes[name], f); ok {
+	for name, patterns := range includes {
+		if ok, _, _ := match.MatchAny(patterns, f); ok {
 			return true
 		}
 		if _, ok := depSets[name][f]; ok {

@@ -1010,13 +1010,27 @@ func TestGoFilesWithoutGoTargetsFollowUnknownPolicy(t *testing.T) {
 }
 
 func TestIncludeIgnoredUnknownFileFallback(t *testing.T) {
-	cfg := mustCfg(t, config.Global{Ignore: []string{"docs/**"}}, config.UnknownFileTriggerAll, map[string]config.Target{
-		"ordinary": {}, "observer": {IncludeIgnored: true},
-	})
-	results := mustEvaluate(t, cfg, []string{"docs/new.txt"}, nil, nil)
-	for _, r := range results {
-		if r.Build != (r.Target == "observer") {
-			t.Errorf("unexpected selection: %+v", r)
-		}
+	for _, tc := range []struct {
+		name  string
+		file  string
+		owner config.Target
+	}{
+		{"include", "docs/new.txt", config.Target{Include: []string{"docs/**"}}},
+		{"dependency", "docs/embed.txt", config.Target{Lang: config.LangGo, Path: "./cmd/api"}},
+		{"unused Go file", "docs/example.go", config.Target{Lang: config.LangGo, Path: "./cmd/api"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, optIn := range []bool{false, true} {
+				owner := tc.owner
+				owner.IncludeIgnored = optIn
+				cfg := mustCfg(t, config.Global{Ignore: []string{"docs/**"}}, config.UnknownFileTriggerAll, map[string]config.Target{
+					"owner": owner, "observer": {IncludeIgnored: true},
+				})
+				results := mustEvaluate(t, cfg, []string{tc.file}, map[string][]string{"owner": {"docs/embed.txt"}}, []string{"observer"})
+				if results[0].Build != !optIn {
+					t.Errorf("owner.include_ignored=%v: observer build=%v, want %v", optIn, results[0].Build, !optIn)
+				}
+			}
+		})
 	}
 }
